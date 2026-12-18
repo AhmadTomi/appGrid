@@ -17,6 +17,7 @@
   - `controller.updateRowWhere(predicate, updater)`
   - `controller.batchUpdateRows(map)`
 - **Column Freezing (Left & Right Pinned Panes):** Freeze columns on the left or right edges while smoothly scrolling middle columns horizontally in lockstep vertically.
+- **Vertical Scroll Chaining:** Once the grid reaches its top or bottom edge, touch, mouse drag and wheel scrolling continue in the surrounding vertical scroll view. Opt out per grid with `chainVerticalScroll: false`.
 - **Adaptive Column Manipulation:** Drag-and-drop header reordering, right-edge resize handles, and double-click to auto-fit longest content.
 - **Auto-Stretch Layout:**
   - Automatically stretches columns proportionally to fill 100% of the viewport width **only when $\sum \text{minWidth} < \text{ViewportWidth}$**.

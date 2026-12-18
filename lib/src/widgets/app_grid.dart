@@ -132,6 +132,14 @@ class AppGrid<T> extends StatefulWidget {
   /// Optional scroll physics for the grid's vertical and horizontal viewports.
   final ScrollPhysics? physics;
 
+  /// Whether vertical scrolling continues in the nearest vertical scrollable
+  /// around the grid once the grid has reached its top or bottom edge.
+  ///
+  /// Applies to touch, mouse drag and wheel. While it is in effect the grid
+  /// clamps at its edges whatever [physics] says. A fling that starts inside
+  /// the grid still stops at the grid's edge. Horizontal scrolling never chains.
+  final bool chainVerticalScroll;
+
   /// Optional clock provider (defaults to [DateTime.now]).
   final DateTime Function()? clock;
 
@@ -171,6 +179,7 @@ class AppGrid<T> extends StatefulWidget {
     this.onPageChanged,
     this.enableMouseDragScroll = true,
     this.physics,
+    this.chainVerticalScroll = true,
     this.clock,
     this.onRowReorder,
     this.persistenceKey,
@@ -719,6 +728,8 @@ class _AppGridState<T> extends State<AppGrid<T>> {
                                           .effectiveVerticalScrollbarVisibility,
                                       isParentHovered: _isGridHovered,
                                       physics: widget.physics,
+                                      chainVerticalScroll:
+                                          widget.chainVerticalScroll,
                                       onRowReorder: widget.onRowReorder,
                                     );
                                   }

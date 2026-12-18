@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -10,6 +11,7 @@ import '../models/data_fetch_mode.dart';
 import '../models/row_index_info.dart';
 import '../controllers/app_grid_controller.dart';
 import '../column_layout/column_layout_manager.dart';
+import 'vertical_scroll_chain.dart';
 import 'virtualized_grid_layout.dart';
 import 'row_widget.dart';
 import '../widgets/app_grid_empty_rows.dart';
@@ -31,6 +33,7 @@ class AppGridViewport<T> extends StatefulWidget {
   final AppGridScrollbarVisibility verticalScrollbarVisibility;
   final ValueListenable<bool>? isParentHovered;
   final ScrollPhysics? physics;
+  final bool chainVerticalScroll;
   final bool readOnly;
   final ValueChanged<RowIndexInfo>? onRowTap;
   final ValueChanged<RowIndexInfo>? onRowDoubleTap;
@@ -66,6 +69,7 @@ class AppGridViewport<T> extends StatefulWidget {
     this.verticalScrollbarVisibility = AppGridScrollbarVisibility.onHover,
     this.isParentHovered,
     this.physics,
+    this.chainVerticalScroll = true,
     this.readOnly = false,
     this.onRowTap,
     this.onRowDoubleTap,
@@ -93,6 +97,20 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
   Axis? _activeDragAxis;
   Offset _dragAccumulatedDelta = Offset.zero;
 
+  final VerticalScrollChain _scrollChain = VerticalScrollChain();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateScrollChain();
+  }
+
+  void _updateScrollChain() {
+    _scrollChain.ancestor = widget.chainVerticalScroll
+        ? Scrollable.maybeOf(context, axis: Axis.vertical)
+        : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -104,6 +122,9 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
   @override
   void didUpdateWidget(covariant AppGridViewport<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.chainVerticalScroll != widget.chainVerticalScroll) {
+      _updateScrollChain();
+    }
     if (oldWidget.verticalScrollController != widget.verticalScrollController) {
       oldWidget.verticalScrollController.removeListener(_onVerticalScroll);
       widget.verticalScrollController.addListener(_onVerticalScroll);
@@ -121,6 +142,7 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
     widget.verticalScrollController.removeListener(_onVerticalScroll);
     _cancelFling();
     _flingTicker?.dispose();
+    _scrollChain.dispose();
     super.dispose();
   }
 
@@ -226,6 +248,17 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
   void _handlePointerSignal(
       PointerSignalEvent event, double maxV, double maxH) {
     if (event is! PointerScrollEvent) return;
+    if (_shouldLeaveWheelToPage(event, maxV)) {
+      // Left unclaimed the event reaches the page by itself, unless sideways
+      // jitter lets the grid's own horizontal scrollable claim it first.
+      if (event.scrollDelta.dx != 0.0) {
+        GestureBinding.instance.pointerSignalResolver.register(
+          event,
+          (_) => _scrollChain.scrollPage(event.scrollDelta.dy),
+        );
+      }
+      return;
+    }
 
     GestureBinding.instance.pointerSignalResolver.register(event,
         (resolvedEvent) {
@@ -270,6 +303,26 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
       }
     });
   }
+
+  /// Whether a vertical wheel [event] finds the grid already at its edge and
+  /// should therefore be left unclaimed for the page around it.
+  bool _shouldLeaveWheelToPage(PointerScrollEvent event, double maxV) {
+    final dx = event.scrollDelta.dx;
+    final dy = event.scrollDelta.dy;
+    // The dominant axis decides, so trackpad jitter cannot block the page.
+    if (dy.abs() <= dx.abs() ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        !_scrollChain.canScroll) {
+      return false;
+    }
+    if (!widget.verticalScrollController.hasClients) return true;
+    final current = widget.verticalScrollController.positions.first.pixels;
+    return (current + dy).clamp(0.0, maxV) == current;
+  }
+
+  // Runs after the gesture recognizers had their chance to end the page drag.
+  void _handlePointerEnd(PointerEvent _) =>
+      scheduleMicrotask(_scrollChain.cancel);
 
   void _onVerticalScroll() {
     if (!widget.verticalScrollController.hasClients ||
@@ -322,7 +375,12 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
         return Scrollable(
           controller: widget.verticalScrollController,
           axisDirection: AxisDirection.down,
-          physics: widget.physics ?? const ClampingScrollPhysics(),
+          physics: _scrollChain.hasAncestor
+              ? ChainingScrollPhysics(
+                  chain: _scrollChain,
+                  parent: widget.physics,
+                )
+              : widget.physics ?? const ClampingScrollPhysics(),
           viewportBuilder: (context, verticalOffset) {
             verticalOffset.applyViewportDimension(viewportHeight);
             verticalOffset.applyContentDimensions(0.0, maxVerticalScroll);
@@ -390,14 +448,15 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
                       Offset effectiveDelta = details.delta;
 
                       if (_activeDragAxis == null) {
-                        if (maxHorizontalScroll > 0 &&
-                            maxVerticalScroll <= 0) {
+                        final bool canDragVertically =
+                            maxVerticalScroll > 0 || _scrollChain.canScroll;
+                        if (maxHorizontalScroll > 0 && !canDragVertically) {
                           _activeDragAxis = Axis.horizontal;
-                        } else if (maxVerticalScroll > 0 &&
+                        } else if (canDragVertically &&
                             maxHorizontalScroll <= 0) {
                           _activeDragAxis = Axis.vertical;
                         } else if (maxHorizontalScroll > 0 &&
-                            maxVerticalScroll > 0) {
+                            canDragVertically) {
                           _dragAccumulatedDelta += details.delta;
                           if (_dragAccumulatedDelta.distance < 4.0) {
                             return;
@@ -425,13 +484,17 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
                       } else if (_activeDragAxis == Axis.vertical &&
                           widget.verticalScrollController.hasClients &&
                           widget
-                              .verticalScrollController.positions.isNotEmpty &&
-                          maxVerticalScroll > 0) {
-                        final newV = (widget.verticalScrollController.positions
-                                    .first.pixels -
-                                effectiveDelta.dy)
-                            .clamp(0.0, maxVerticalScroll);
-                        widget.verticalScrollController.jumpTo(newV);
+                              .verticalScrollController.positions.isNotEmpty) {
+                        final position =
+                            widget.verticalScrollController.positions.first;
+                        final gridDelta = _scrollChain.consume(
+                          position,
+                          effectiveDelta.dy,
+                        );
+                        if (gridDelta != 0.0) {
+                          widget.verticalScrollController
+                              .jumpTo(position.pixels - gridDelta);
+                        }
                       }
                     },
                     onPanEnd: (details) {
@@ -445,6 +508,8 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
                       final hVelocity = lockedAxis == Axis.horizontal
                           ? -details.velocity.pixelsPerSecond.dx
                           : 0.0;
+
+                      if (_scrollChain.end(vVelocity)) return;
 
                       _startFling(
                         vVelocity: vVelocity,
@@ -465,7 +530,13 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
                 // and instant animation cancellation on pointer contact
                 bodyContent = Listener(
                   behavior: HitTestBehavior.translucent,
-                  onPointerDown: (_) => _cancelAllScrollAnimations(),
+                  onPointerDown: (event) {
+                    _cancelAllScrollAnimations();
+                    _scrollChain.trackPointer(event);
+                  },
+                  onPointerMove: _scrollChain.trackPointer,
+                  onPointerUp: _handlePointerEnd,
+                  onPointerCancel: _handlePointerEnd,
                   onPointerSignal: (event) => _handlePointerSignal(
                       event, maxVerticalScroll, maxHorizontalScroll),
                   child: bodyContent,
