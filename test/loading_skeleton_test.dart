@@ -169,4 +169,36 @@ void main() {
     expect(find.text('new 0'), findsOneWidget);
     controller.dispose();
   });
+
+  testWidgets('leaves the footer blank while the skeleton shows',
+      (tester) async {
+    final controller = AppGridController<Row>(
+      initialData: [
+        {'v': 1},
+      ],
+      columns: [
+        GridColumn(
+          id: 'v',
+          label: 'V',
+          initialWidth: 100,
+          footerBuilder: (context, rows) => Text('Total ${rows.length}'),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_app(controller, isLoading: true));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Total 1'), findsNothing);
+
+    await tester.pumpWidget(
+      _app(controller, isLoading: true, mode: AppGridLoadingMode.overlay),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Total 1'), findsOneWidget);
+
+    await tester.pumpWidget(_app(controller, isLoading: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Total 1'), findsOneWidget);
+    controller.dispose();
+  });
 }

@@ -68,6 +68,9 @@ class AppGridFooterCell extends StatelessWidget {
   final GridFooterBuilder? customFooterBuilder;
   final AppGridStyle style;
 
+  /// Leaves the cell blank, so no totals show while the rows are unknown.
+  final bool isLoading;
+
   const AppGridFooterCell({
     super.key,
     required this.column,
@@ -77,6 +80,7 @@ class AppGridFooterCell extends StatelessWidget {
     required this.currentVisibleData,
     this.customFooterBuilder,
     this.style = const AppGridStyle(),
+    this.isLoading = false,
   });
 
   Widget _buildSingleFooter(
@@ -120,7 +124,9 @@ class AppGridFooterCell extends StatelessWidget {
         (isDark ? const Color(0x3FFFFFFF) : const Color(0x3F000000));
 
     Widget content;
-    if (group != null && group!.isPair) {
+    if (isLoading) {
+      content = const SizedBox.shrink();
+    } else if (group != null && group!.isPair) {
       content = Column(
         children: [
           Expanded(child: _buildSingleFooter(context, group!.topColumn, theme)),

@@ -1050,6 +1050,9 @@ class _AppGridState<T> extends State<AppGrid<T>> {
     required double footerHeight,
   }) {
     final visibleData = widget.controller.data;
+    final showsSkeleton =
+        widget.loadingMode == AppGridLoadingMode.skeleton &&
+            (widget.isLoading ?? widget.controller.isLoading);
     final double maxHorizontalScroll =
         math.max(0.0, layout.centerPane.totalWidth - centerWidth);
     final bool hasHScrollbar = widget.effectiveHorizontalScrollbarVisibility !=
@@ -1120,6 +1123,7 @@ class _AppGridState<T> extends State<AppGrid<T>> {
                                 height: footerHeight,
                                 currentVisibleData: visibleData,
                                 customFooterBuilder: widget.footerBuilder,
+                                isLoading: showsSkeleton,
                                 style: _effectiveStyle,
                               ),
                             ),
@@ -1153,6 +1157,7 @@ class _AppGridState<T> extends State<AppGrid<T>> {
                           height: footerHeight,
                           currentVisibleData: visibleData,
                           customFooterBuilder: widget.footerBuilder,
+                          isLoading: showsSkeleton,
                           style: _effectiveStyle,
                         ),
                     ],
@@ -1183,6 +1188,7 @@ class _AppGridState<T> extends State<AppGrid<T>> {
                           height: footerHeight,
                           currentVisibleData: visibleData,
                           customFooterBuilder: widget.footerBuilder,
+                          isLoading: showsSkeleton,
                           style: _effectiveStyle,
                         ),
                     ],
