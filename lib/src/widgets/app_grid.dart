@@ -5,6 +5,7 @@ import '../models/grid_column.dart';
 import '../models/compact_column_group.dart';
 import '../models/row_index_info.dart';
 import '../models/sort_criteria.dart';
+import '../models/app_grid_loading_mode.dart';
 import '../models/app_grid_style.dart';
 import '../models/column_drag_target_info.dart';
 import '../controllers/app_grid_controller.dart';
@@ -23,6 +24,7 @@ import '../persistence/grid_layout_store.dart';
 import '../models/data_fetch_mode.dart';
 import 'app_grid_pagination_bar.dart';
 import 'app_grid_loading_overlay.dart';
+import 'app_grid_skeleton_rows.dart';
 import 'app_grid_scrollbar.dart';
 
 import 'dart:ui' show PointerDeviceKind;
@@ -117,14 +119,18 @@ class AppGrid<T> extends StatefulWidget {
 
   /// Whether the table is currently loading data asynchronously.
   ///
-  /// When true, renders a loading overlay over the table body.
+  /// When true, the table body shows [loadingMode].
   /// If null, falls back to [controller.isLoading].
   final bool? isLoading;
 
   /// Custom loading overlay widget to render over the table when loading.
   ///
-  /// Defaults to [AppGridLoadingOverlay].
+  /// Defaults to [AppGridLoadingOverlay]. Only used by
+  /// [AppGridLoadingMode.overlay].
   final Widget? loadingWidget;
+
+  /// How the body looks while the table is loading.
+  final AppGridLoadingMode loadingMode;
 
   /// Optional callback triggered when a row is manually moved from [oldIndex] to [newIndex].
   final void Function(int oldIndex, int newIndex)? onRowReorder;
@@ -175,6 +181,7 @@ class AppGrid<T> extends StatefulWidget {
     this.emptyWidget,
     this.isLoading,
     this.loadingWidget,
+    this.loadingMode = AppGridLoadingMode.overlay,
     this.showPaginationBar = false,
     this.onPageChanged,
     this.enableMouseDragScroll = true,
@@ -734,6 +741,15 @@ class _AppGridState<T> extends State<AppGrid<T>> {
                                     );
                                   }
 
+                                  if (widget.loadingMode ==
+                                      AppGridLoadingMode.skeleton) {
+                                    return _buildSkeletonBody(
+                                      body: bodyContent,
+                                      layout: computedLayout,
+                                      isLoading: effectiveIsLoading,
+                                    );
+                                  }
+
                                   if (!effectiveIsLoading) {
                                     return bodyContent;
                                   }
@@ -824,6 +840,47 @@ class _AppGridState<T> extends State<AppGrid<T>> {
           ),
         );
       },
+    );
+  }
+
+  /// The rows stay mounted but hidden while the skeleton shows, so that the
+  /// scroll position survives and the header stays lined up with the columns.
+  Widget _buildSkeletonBody({
+    required Widget body,
+    required ComputedGridLayout layout,
+    required bool isLoading,
+  }) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Visibility(
+            visible: !isLoading,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: body,
+          ),
+        ),
+        if (isLoading)
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _horizontalScrollController,
+              builder: (context, _) {
+                final h = _horizontalScrollController;
+                return AppGridSkeletonRows(
+                  layout: layout,
+                  style: _effectiveStyle,
+                  rowHeight: widget.controller.compactMode
+                      ? _effectiveStyle.rowHeight * 2.0
+                      : _effectiveStyle.rowHeight,
+                  horizontalOffset: h.hasClients && h.positions.isNotEmpty
+                      ? h.positions.first.pixels
+                      : 0.0,
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 
