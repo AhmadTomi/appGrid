@@ -13,6 +13,9 @@ class _Harness {
   final horizontal = ScrollController();
   late final AppGridController<int> grid;
   int refreshCount = 0;
+
+  /// Vertical overscroll reported by the grid, negative past the top.
+  double overscroll = 0;
   Duration _clock = Duration.zero;
 
   Finder get gridFinder => find.byType(AppGrid<int>);
@@ -49,14 +52,22 @@ class _Harness {
 
     final table = SizedBox(
       height: 200,
-      child: AppGrid<int>(
-        controller: grid,
-        verticalScrollController: vertical,
-        horizontalScrollController: horizontal,
-        autoStretch: false,
-        chainVerticalScroll: chainVerticalScroll,
-        physics: physics,
-        emptyWidget: emptyWidget,
+      child: NotificationListener<OverscrollNotification>(
+        onNotification: (notification) {
+          if (notification.metrics.axis == Axis.vertical) {
+            overscroll += notification.overscroll;
+          }
+          return false;
+        },
+        child: AppGrid<int>(
+          controller: grid,
+          verticalScrollController: vertical,
+          horizontalScrollController: horizontal,
+          autoStretch: false,
+          chainVerticalScroll: chainVerticalScroll,
+          physics: physics,
+          emptyWidget: emptyWidget,
+        ),
       ),
     );
 
@@ -358,6 +369,36 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(h.refreshCount, 0);
+    });
+
+    // Refresh wrappers without a scrollable page rely on this notification.
+    for (final rows in [2, 30]) {
+      testWidgets('reports overscroll when the page cannot move ($rows rows)',
+          (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          rows: rows,
+          tailHeight: 0,
+          physics: const AlwaysScrollableScrollPhysics(),
+        );
+        final gesture = await h.dragFrom(h.center, 150);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(h.overscroll, lessThan(-100));
+        expect(h.vertical.offset, 0);
+      });
+    }
+
+    testWidgets('reports overscroll after the rows start to need scrolling',
+        (tester) async {
+      final h = _Harness(tester);
+      await h.pump(rows: 2, tailHeight: 0);
+      h.grid.setData(List.generate(30, (i) => i));
+      await tester.pumpAndSettle();
+      final gesture = await h.dragFrom(h.center, 150);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.overscroll, lessThan(-100));
     });
   });
 }

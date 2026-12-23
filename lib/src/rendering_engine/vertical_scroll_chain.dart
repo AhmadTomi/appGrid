@@ -39,6 +39,9 @@ class VerticalScrollChain {
 
   /// Splits [delta] between the page and the grid described by [metrics],
   /// moves the page, and returns the part the grid has to apply itself.
+  ///
+  /// When no page can take the overflow it stays in the returned part, so the
+  /// grid reports it as overscroll and refresh wrappers can react to it.
   double consume(ScrollMetrics metrics, double delta) {
     final remaining = delta - _returnPage(delta);
     if (remaining == 0.0) return 0.0;
@@ -53,7 +56,10 @@ class VerticalScrollChain {
       _pageMovedLast = false;
       return remaining;
     }
-    _dragPage(overflow);
+    if (!_dragPage(overflow)) {
+      _pageMovedLast = false;
+      return remaining;
+    }
     return metrics.pixels - reachable;
   }
 
@@ -120,10 +126,11 @@ class VerticalScrollChain {
     return returned;
   }
 
-  void _dragPage(double delta) {
+  /// Moves the page by [delta]. Returns false when there is no page to move.
+  bool _dragPage(double delta) {
     if (_drag == null) {
       final target = _findTarget();
-      if (target == null) return;
+      if (target == null) return false;
       _target = target;
       _displacement = 0.0;
       _drag = target.drag(
@@ -142,6 +149,7 @@ class VerticalScrollChain {
     // move has nothing to return.
     _displacement += delta > 0.0 ? delta : -(target.pixels - before).abs();
     _pageMovedLast = true;
+    return true;
   }
 
   void _update(double delta) {

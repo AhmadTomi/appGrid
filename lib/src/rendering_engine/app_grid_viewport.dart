@@ -99,6 +99,9 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
 
   final VerticalScrollChain _scrollChain = VerticalScrollChain();
 
+  /// Which axes had something to scroll in the last build (vertical, horizontal).
+  (bool, bool)? _scrollableAxes;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -346,6 +349,23 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
     }
   }
 
+  /// Rebuilds once after the scrollable axes change.
+  ///
+  /// [Scrollable] reads its drag recognizers before calling `viewportBuilder`,
+  /// and the content dimensions that enable them are applied in there. Without
+  /// another build it keeps the outdated set and ignores native drags.
+  void _refreshDragRecognizers({
+    required bool canScrollVertically,
+    required bool canScrollHorizontally,
+  }) {
+    final axes = (canScrollVertically, canScrollHorizontally);
+    if (axes == _scrollableAxes) return;
+    _scrollableAxes = axes;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -371,6 +391,10 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
         final double centerContentWidth = computedLayout.centerPane.totalWidth;
         final double maxHorizontalScroll =
             math.max(0.0, centerContentWidth - centerViewportWidth);
+        _refreshDragRecognizers(
+          canScrollVertically: maxVerticalScroll > 0,
+          canScrollHorizontally: maxHorizontalScroll > 0,
+        );
 
         return Scrollable(
           controller: widget.verticalScrollController,
@@ -492,8 +516,10 @@ class _AppGridViewportState<T> extends State<AppGridViewport<T>>
                           effectiveDelta.dy,
                         );
                         if (gridDelta != 0.0) {
-                          widget.verticalScrollController
-                              .jumpTo(position.pixels - gridDelta);
+                          widget.verticalScrollController.jumpTo(
+                            (position.pixels - gridDelta)
+                                .clamp(0.0, maxVerticalScroll),
+                          );
                         }
                       }
                     },
